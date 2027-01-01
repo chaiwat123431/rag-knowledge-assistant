@@ -1,9 +1,20 @@
-fastapi
-uvicorn
-python-multipart
-langchain
-chromadb
-httpx
-pypdf
-python-dotenv
-pytest
+# Direct dependencies, pinned to exact versions.
+# constraints.txt pins everything they pull in; pip reads it through the next line.
+# After changing a version here, regenerate it (the command is at the top of that file).
+-c constraints.txt
+
+fastapi==0.170.9
+uvicorn==0.58.0
+python-multipart==0.0.37
+langchain==1.7.1
+chromadb==1.5.9
+httpx==0.29.0
+pypdf==7.4.2
+python-dotenv==1.2.5
+
+# Needed by chromadb, not by our code. Keep below 1.0: chromadb 1.5.9 cannot load the
+# embedding model with tokenizers 1.x, so every upload fails.
+tokenizers==0.23.3
+
+# Tests only
+pytest==9.2.0
