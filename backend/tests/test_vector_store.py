@@ -2,6 +2,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import app.retrieval.vector_store as vector_store_module
@@ -138,6 +139,29 @@ def test_query_rejects_non_positive_top_k(tmp_path, bad_top_k):
 def test_add_documents_rejects_empty_source(tmp_path):
     with pytest.raises(ValueError):
         VectorStore(tmp_path).add_documents(["a chunk"], source="  ")
+
+
+def test_add_documents_stores_nothing_if_embedding_fails_partway(
+    tmp_path, monkeypatch
+):
+    calls = []
+
+    def failing_model(texts):
+        calls.append(texts)
+        if len(calls) == 2:
+            raise RuntimeError("failed in the second batch")
+        return [np.zeros(3) for _ in texts]
+
+    monkeypatch.setattr("app.retrieval.embeddings._get_model", lambda: failing_model)
+    monkeypatch.setattr(
+        "app.retrieval.embeddings._warn_on_truncation", lambda *a, **k: None
+    )
+    store = VectorStore(tmp_path)
+
+    with pytest.raises(RuntimeError):
+        store.add_documents([f"chunk {i}" for i in range(10)], "doc.txt")
+
+    assert store._collection.count() == 0
 
 
 def test_add_documents_empty_chunk_list_is_a_noop(tmp_path, monkeypatch):

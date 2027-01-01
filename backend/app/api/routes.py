@@ -6,6 +6,7 @@ and `app.retrieval`; this module maps it to HTTP and turns the *known*
 domain errors into deliberate status codes:
 
 - 400 for bad input (empty question, unreadable/unsupported/empty file)
+- 413 when an uploaded file, or the text in it, is over the upload limit
 - 503 when a backend is *transiently* unavailable — Ollama not running or
   timing out, Gemini unreachable or erroring server-side, or the
   embedding model can't be fetched (a cold-start download hiccup —
@@ -75,6 +76,15 @@ from app.retrieval.vector_store import VectorStore
 # Kept in sync with the parser by importing its constants rather than
 # re-listing extensions here.
 SUPPORTED_EXTENSIONS = SUPPORTED_TEXT_EXTENSIONS | SUPPORTED_PDF_EXTENSIONS
+
+# Upload limits. Memory no longer depends on document length (embeddings.py
+# works in small batches), but time does: with half a CPU, 200 KB of text took
+# about 80s and 1 MB would take about 7 minutes, while the browser gives up
+# after 3. The text limit counts extracted characters, because a small PDF can
+# hold a lot of text. The file limit bounds reading and parsing: a 7.6 MB
+# text-only PDF parsed in 8s and 77MB.
+MAX_TEXT_CHARS = 200 * 1024
+MAX_FILE_BYTES = 5 * 1024 * 1024
 
 router = APIRouter()
 
@@ -268,6 +278,7 @@ def query(
                 "Unsupported file type, unreadable file, or no extractable text"
             )
         },
+        413: {"description": "File or extracted text over the upload limit"},
     },
 )
 def ingest_document(
@@ -292,6 +303,15 @@ def ingest_document(
             ),
         )
 
+    if file.size is not None and file.size > MAX_FILE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"file is too large ({file.size / 1024 / 1024:.1f} MB). "
+                f"The limit is {MAX_FILE_BYTES // 1024 // 1024} MB per file"
+            ),
+        )
+
     # The parser works off a path, so land the upload in a temp file that
     # keeps the extension (the parser dispatches on it). Record the path
     # before writing so a failed write is still cleaned up.
@@ -308,6 +328,17 @@ def ingest_document(
     finally:
         if tmp_path is not None:
             os.unlink(tmp_path)
+
+    if len(text) > MAX_TEXT_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"document has too much text ({len(text):,} characters). "
+                f"The limit is {MAX_TEXT_CHARS:,} characters (about "
+                f"{MAX_TEXT_CHARS // 1024} KB of plain text). "
+                "Split it into smaller files"
+            ),
+        )
 
     chunks = chunk_text(text)
     if not chunks:

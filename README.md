@@ -25,6 +25,9 @@ Chroma store. Two things to know before trying it:
   deploy or restart**. If every question gets "I don't have information about that in your
   documents" with no sources, the store has probably just been reset: upload a document first.
 
+**Upload limit:** 5 MB per file, and about 200 KB of text per document (204,800 characters after text
+extraction). Larger files are refused with a message, because the demo server is small and slow.
+
 The first request after a deploy can take a while: on a fresh instance the embedding model (~90MB)
 is downloaded on first use.
 
@@ -98,9 +101,9 @@ npm run typecheck
 npm run build
 ```
 
-CI runs the default `pytest` and the three frontend commands on every pull request and every push to
-`main`. It does not run the `model`, `ollama` and `gemini` tests, so it does not check answer quality
-or the real LLM calls. There are no frontend tests.
+CI runs the default `pytest`, `pytest -m model` and the three frontend commands on every pull request
+and every push to `main`. It does not run the `ollama` and `gemini` tests, so it does not check the
+real LLM calls or the quality of their answers. There are no frontend tests.
 
 ## Notable technical decisions
 

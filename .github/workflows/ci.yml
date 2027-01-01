@@ -37,6 +37,30 @@ jobs:
       # pytest.ini leaves out the model, ollama and gemini tests by default.
       - run: pytest
 
+  model:
+    name: Backend (real embedding model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/constraints.txt
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/chroma
+          key: embedding-model-all-MiniLM-L6-v2
+      - run: pip install -r requirements.txt
+      # Needs no keys. The three tests that also need Ollama or Gemini skip themselves.
+      - run: pytest -m model
+
   frontend:
     name: Frontend (lint, types, build)
     runs-on: ubuntu-latest

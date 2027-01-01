@@ -1,12 +1,12 @@
 # Direct dependencies, pinned to exact versions.
 # constraints.txt pins everything they pull in; pip reads it through the next line.
-# After changing a version here, regenerate it (the command is at the top of that file).
+# After changing a version here, regenerate it from this folder:
+#   grep -v '^-c' requirements.txt | uv pip compile - --universal --python-version 3.12 --no-annotate -o constraints.txt
 -c constraints.txt
 
 fastapi==0.170.9
 uvicorn==0.58.0
 python-multipart==0.0.37
-langchain==1.7.1
 chromadb==1.5.9
 httpx==0.29.0
 pypdf==7.4.2
