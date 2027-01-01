@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import (
     _LLM_PROVIDERS,
+    MAX_FILE_BYTES,
+    MAX_TEXT_CHARS,
     LLMProviderConfigError,
     get_llm,
     get_vector_store,
@@ -543,6 +545,49 @@ def test_documents_empty_text_returns_400(client):
     )
 
     assert response.status_code == 400
+    assert not store.added
+
+
+def test_documents_text_at_the_limit_is_accepted(client):
+    store = FakeStore()
+
+    response = client(store).post(
+        "/documents",
+        files={"file": ("max.txt", ("word " * MAX_TEXT_CHARS)[:MAX_TEXT_CHARS])},
+    )
+
+    assert response.status_code == 200
+    assert store.added
+
+
+def test_documents_too_much_text_returns_413_with_the_limit(client):
+    store = FakeStore()
+
+    response = client(store).post(
+        "/documents",
+        files={"file": ("big.txt", "a" * (MAX_TEXT_CHARS + 1))},
+    )
+
+    assert response.status_code == 413
+    assert f"{MAX_TEXT_CHARS:,}" in response.json()["detail"]
+    assert not store.added
+
+
+def test_documents_file_over_the_size_limit_returns_413_without_parsing(
+    client, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.api.routes.extract_text", lambda path: pytest.fail("file was parsed")
+    )
+    store = FakeStore()
+
+    response = client(store).post(
+        "/documents",
+        files={"file": ("big.pdf", b"x" * (MAX_FILE_BYTES + 1))},
+    )
+
+    assert response.status_code == 413
+    assert "5 MB" in response.json()["detail"]
     assert not store.added
 
 

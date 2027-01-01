@@ -80,12 +80,19 @@ place that actually knows what it's calling.
 """
 
 import logging
+import os
+from functools import cached_property
 from threading import Lock
 
 logger = logging.getLogger(__name__)
 
 MODEL_NAME = "all-MiniLM-L6-v2"
 EMBEDDING_DIM = 384  # fixed by the model architecture; asserted by the tests
+
+# Chunks per model call. Left alone, chromadb runs 32 at a time. Measured on
+# 456 chunks with half a CPU: 32 peaks at 699MB (the server has 512MB), 4 at
+# 295MB, 2 at 260MB, 1 at 256MB. 2 is also as fast as any other size.
+EMBED_BATCH_SIZE = 2
 
 
 class EmbeddingUnavailableError(OSError):
@@ -144,7 +151,29 @@ def _get_model():
             if _model is None:
                 from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 
-                model = ONNXMiniLM_L6_V2()
+                class SingleThreadMiniLM(ONNXMiniLM_L6_V2):
+                    """Same model files, one CPU thread. By default ONNX
+                    Runtime starts a thread per visible core; in a container
+                    limited to half a CPU they block each other. Measured
+                    there: 0.4 chunks/s by default, 6 with one thread.
+                    """
+
+                    @cached_property
+                    def model(self):
+                        options = self.ort.SessionOptions()
+                        options.intra_op_num_threads = 1
+                        options.log_severity_level = 3  # as in chromadb
+                        return self.ort.InferenceSession(
+                            os.path.join(
+                                self.DOWNLOAD_PATH,
+                                self.EXTRACTED_FOLDER_NAME,
+                                "model.onnx",
+                            ),
+                            sess_options=options,
+                            providers=["CPUExecutionProvider"],
+                        )
+
+                model = SingleThreadMiniLM()
                 try:
                     model(["warm-up"])  # force the download/tokenizer/session
                 except Exception as exc:
@@ -201,17 +230,21 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             )
 
     model = _get_model()
-    _warn_on_truncation(model, texts)
-    embeddings = model(texts)
-    return [vector.tolist() for vector in embeddings]
+    vectors: list[list[float]] = []
+    for start in range(0, len(texts), EMBED_BATCH_SIZE):
+        batch = texts[start : start + EMBED_BATCH_SIZE]
+        _warn_on_truncation(model, batch, first_index=start)
+        vectors.extend(vector.tolist() for vector in model(batch))
+    return vectors
 
 
-def _warn_on_truncation(model, texts: list[str]) -> None:
+def _warn_on_truncation(model, texts: list[str], first_index: int = 0) -> None:
     """Log a WARNING for any text that `model`'s tokenizer will truncate.
 
     Truncation happens silently in the embedding call itself; this makes
-    the loss visible without changing behaviour. The whole batch is
-    tokenised in one call (`encode_batch`, the same work the embedding
+    the loss visible without changing behaviour. `first_index` is the position
+    of `texts[0]` in the caller's full list, so the log names the right chunk.
+    The whole batch is tokenised in one call (`encode_batch`, the same work the embedding
     call does internally), and the check is skipped when WARNING is
     disabled. A `tokenizers.Encoding`'s `overflowing` list is non-empty
     exactly when its input didn't fit and got cut — a direct signal, not
@@ -238,7 +271,7 @@ def _warn_on_truncation(model, texts: list[str]) -> None:
 
     encodings = model.tokenizer.encode_batch(texts)
     max_tokens = model.max_tokens()
-    for i, encoding in enumerate(encodings):
+    for i, encoding in enumerate(encodings, start=first_index):
         if encoding.overflowing:
             logger.warning(
                 "texts[%d] is over the %s %d-token limit; it will be "

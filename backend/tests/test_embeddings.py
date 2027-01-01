@@ -1,10 +1,11 @@
 import math
 import threading
 
+import numpy as np
 import pytest
 
 import app.retrieval.embeddings as embeddings_module
-from app.retrieval.embeddings import EMBEDDING_DIM, embed_texts
+from app.retrieval.embeddings import EMBED_BATCH_SIZE, EMBEDDING_DIM, embed_texts
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -152,6 +153,50 @@ def test_embed_empty_list_returns_empty_list_without_loading_model(monkeypatch):
     monkeypatch.setattr(embeddings_module, "_get_model", _fail_if_loaded)
 
     assert embed_texts([]) == []
+
+
+class _FakeModel:
+    """Records the size of each call; the vector encodes the text."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, texts):
+        self.calls.append(len(texts))
+        return [np.array([float(text)]) for text in texts]
+
+
+def test_embed_uses_small_batches_and_keeps_order(monkeypatch):
+    model = _FakeModel()
+    monkeypatch.setattr(embeddings_module, "_get_model", lambda: model)
+    monkeypatch.setattr(embeddings_module, "_warn_on_truncation", lambda *a, **k: None)
+    n = EMBED_BATCH_SIZE * 3 + 1
+
+    result = embed_texts([str(i) for i in range(n)])
+
+    assert result == [[float(i)] for i in range(n)]
+    assert model.calls == [EMBED_BATCH_SIZE] * 3 + [1]
+
+
+@pytest.mark.model
+def test_batched_vectors_match_one_single_model_call():
+    texts = [f"Sentence number {i} about rivers and bridges. " * (i + 1) for i in range(7)]
+
+    one_call = embeddings_module._get_model()(texts)
+
+    assert np.allclose(embed_texts(texts), one_call, rtol=0, atol=1e-6)
+
+
+@pytest.mark.model
+def test_truncation_warning_names_the_right_chunk_in_a_later_batch(caplog):
+    texts = ["short"] * (EMBED_BATCH_SIZE + 1) + ["word " * 400]
+
+    with caplog.at_level("WARNING", logger="app.retrieval.embeddings"):
+        embed_texts(texts)
+
+    warnings = [r.message for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert f"texts[{len(texts) - 1}]" in warnings[0]
 
 
 @pytest.mark.model
