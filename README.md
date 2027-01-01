@@ -1,8 +1,11 @@
 # RAG Knowledge Assistant
 
-Upload your own documents (PDF, plain text, Markdown), then ask questions about them in natural
-language. Every answer cites the document and chunk it came from, and follow-up questions keep the
-context of the conversation.
+[![CI](https://github.com/chaiwat123431/rag-knowledge-assistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chaiwat123431/rag-knowledge-assistant/actions/workflows/ci.yml)
+
+Upload your own documents (PDF, plain text, Markdown) and ask questions about them in natural
+language. It is for people who want answers from their own files and want to check the source: each
+answer based on your documents lists the document and the passage it came from. Follow-up questions
+keep the context of the conversation.
 
 See [PLANNING.md](./PLANNING.md) for architecture decisions, measurements and rationale.
 
@@ -87,6 +90,17 @@ pytest -m ollama    # calls a real local Ollama server (skips if it's not runnin
 pytest -m gemini    # calls the real Gemini API (skips without GEMINI_API_KEY)
 pytest -m ""        # everything
 ```
+
+```bash
+cd frontend
+npm run lint
+npm run typecheck
+npm run build
+```
+
+CI runs the default `pytest` and the three frontend commands on every pull request and every push to
+`main`. It does not run the `model`, `ollama` and `gemini` tests, so it does not check answer quality
+or the real LLM calls. There are no frontend tests.
 
 ## Notable technical decisions
 
